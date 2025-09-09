@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>vietnamcore — Menu Free Fire (Hợp pháp)</title>
+  <!-- Vue 3 CDN -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <!-- QRCode library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root{
+      --bg:#f4f6f8; --card:#fff; --muted:#6b7280; --accent:#0ea5a4;
+    }
+    [data-theme="dark"]{ --bg:#0b1020; --card:#0f1724; --muted:#cbd5e1; --accent:#34d399; color:var(--muted);}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;background:var(--bg);color:#0f1724}
+    .wrap{max-width:1100px;margin:18px auto;padding:18px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;cursor:pointer}
+    .muted{color:var(--muted);font-size:13px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:14px}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.06)}
+    .list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+    .item{display:flex;gap:10px;align-items:center;border-radius:10px;padding:8px;border:1px solid rgba(0,0,0,0.04)}
+    .item.vip{border-color:gold;background:linear-gradient(90deg, rgba(255,248,225,0.6), transparent)}
+    .item .title{font-weight:600}
+    .small{font-size:13px;color:var(--muted)}
+    input,select,textarea{padding:8px;border-radius:8px;border:1px solid rgba(0,0,0,0.08);width:100%;box-sizing:border-box}
+    .row{display:flex;gap:8px}
+    .row > *{flex:1}
+    .qr-holder{text-align:center;padding:8px}
+    .search{min-width:180px;padding:8px;border-radius:10px;border:1px solid rgba(0,0,0,0.06)}
+    .actions{display:flex;gap:6px}
+    footer{margin-top:12px;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:900px){.grid{grid-template-columns:1fr;}.controls{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <div id="app" class="wrap" :data-theme="theme">
+    <header>
+      <div>
+        <h1>vietnamcore <span class="small">— Menu quản lý Free Fire (hợp pháp)</span></h1>
+        <div class="muted">Quản lý món, cấu hình, export QR, CSV — host trên GitHub Pages</div>
+      </div>
+
+      <div class="controls">
+        <input v-model="q" class="search" placeholder="Tìm món, tag, VIP...">
+        <button class="btn" @click="openEditor()">Thêm món mới</button>
+        <button class="btn" @click="exportCSV()">Xuất CSV</button>
+        <button class="btn" @click="exportAllQR()">QR toàn bộ</button>
+        <label style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" v-model="showVIPOnly"> VIP only
+        </label>
+        <button class="btn" @click="toggleTheme()">{{ theme==='dark'?'Light':'Dark' }}</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="display:flex;gap:12px;align-items:center">
+            <strong>Menu</strong>
+            <span class="small">{{ filtered.length }} món</span>
+          </div>
+          <div class="small">Lưu local (trình duyệt)</div>
+        </div>
+
+        <div style="margin-top:10px">
+          <div class="list">
+            <template v-for="item in paged">
+              <div :key="item.id" class="item" :class="{vip:item.is_vip}">
+                <div style="flex:1">
+                  <div class="title">{{ item.name }}</div>
+                  <div class="small">{{ item.desc }}</div>
+                  <div class="small">Tags: {{ item.tags.join(', ') || '—' }}</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+                  <div class="small">Level: {{ item.level || '—' }}</div>
+                  <div class="actions">
+                    <button @click="edit(item)" class="btn">Sửa</button>
+                    <button @click="downloadItemQR(item)" class="btn">QR</button>
+                    <button @click="remove(item.id)" class="btn" style="background:#ef4444">Xóa</button>
+                  </div>
+                </div>
+              </div>
+            </template>
+            <div v-if="filtered.length===0" class="small" style="padding:12px">Không có món phù hợp.</div>
+          </div>
+
+          <!-- Pagination -->
+          <div style="display:flex;justify-content:center;margin-top:12px;gap:8px">
+            <button class="btn" @click="prevPage" :disabled="page===1">Prev</button>
+            <div class="small">Trang {{page}} / {{pages}}</div>
+            <button class="btn" @click="nextPage" :disabled="page===pages">Next</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div v-if="editing">
+          <h3>{{ editing.id ? 'Sửa món' : 'Thêm món mới' }}</h3>
+          <div style="margin-top:8px">
+            <label class="small">Tên</label>
+            <input v-model="editing.name" placeholder="VD: Sensitivity Pro">
+            <label class="small">Mô tả</label>
+            <textarea v-model="editing.desc" rows="3" placeholder="Mô tả ngắn"></textarea>
+            <label class="small">Tags (phân cách dấu phẩy)</label>
+            <input v-model="editing.tagsText" placeholder="vd: aim,config,cam">
+            <div class="row" style="margin-top:8px">
+              <label><input type="checkbox" v-model="editing.is_vip"> Đánh dấu VIP</label>
+              <input v-model="editing.level" placeholder="Level / Ưu tiên">
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn" @click="save()">Lưu</button>
+              <button class="btn" @click="closeEditor()" style="background:#6b7280">Hủy</button>
+              <button class="btn" @click="downloadItemQR(editing)" v-if="editing.id">Tải QR</button>
+            </div>
+          </div>
+        </div>
+
+        <div v-else>
+          <h3>QR & Thông tin nhanh</h3>
+          <div class="qr-holder card" style="margin-top:8px">
+            <div id="qrbox" style="display:inline-block;padding:12px;background:var(--card)"></div>
+            <div class="small" style="margin-top:8px">Scan để import (mã hóa JSON menu item)</div>
+          </div>
+
+          <div style="margin-top:12px">
+            <h4 class="small">Import QR (dán JSON)</h4>
+            <textarea v-model="importText" rows="3" placeholder='{"name":"...","desc":"..."}'></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn" @click="importJSON()">Import</button>
+              <button class="btn" @click="clearAll()" style="background:#ef4444">Xóa toàn bộ</button>
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <h4 class="small">Chia sẻ</h4>
+            <div class="small">Export toàn bộ menu thành 1 QR (lớn)</div>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn" @click="exportAllQR()">Tạo QR toàn bộ</button>
+              <button class="btn" @click="downloadAllJSON()">Tải JSON</button>
+            </div>
+          </div>
+
+          <div style="margin-top:12px" class="small">
+            Mẹo: đánh dấu món VIP để hiển thị nhanh cho khách VIP. Dự án này hợp pháp — chỉ lưu/hiển thị dữ liệu, không can thiệp vào game.
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer>vietnamcore • Mẫu public repo — Host on GitHub Pages • Phiên bản: 1.0</footer>
+  </div>
+
+<script>
+const { createApp, ref, computed } = Vue;
+
+createApp({
+  data(){
+    return {
+      items: [],
+      q:'',
+      page:1, per:8,
+      editing: null,
+      importText:'',
+      theme: localStorage.getItem('vc_theme') || 'light',
+      showVIPOnly:false
+    }
+  },
+  computed:{
+    filtered(){
+      let s = this.q.trim().toLowerCase();
+      let arr = this.items.filter(it=>{
+        if(this.showVIPOnly && !it.is_vip) return false;
+        if(!s) return true;
+        let hay = (it.name + ' ' + it.desc + ' ' + (it.tags||[]).join(' ')).toLowerCase();
+        return hay.includes(s);
+      });
+      return arr;
+    },
+    pages(){ return Math.max(1, Math.ceil(this.filtered.length/this.per)); },
+    paged(){
+      let start = (this.page-1)*this.per;
+      return this.filtered.slice(start, start+this.per);
+    }
+  },
+  watch:{
+    items:{handler(){ this.saveLocal() }, deep:true},
+    theme(v){ localStorage.setItem('vc_theme', v) }
+  },
+  mounted(){
+    this.loadLocal();
+    this.renderQR({name:'vietnamcore',desc:'Menu export (empty)'}); // placeholder
+  },
+  methods:{
+    openEditor(){ this.editing = {id:null, name:'',desc:'',tagsText:'',tags:[],is_vip:false,level:''} },
+    closeEditor(){ this.editing = null },
+    save(){
+      if(!this.editing.name) return alert('Nhập tên');
+      this.editing.tags = this.editing.tagsText ? this.editing.tagsText.split(',').map(s=>s.trim()).filter(Boolean) : [];
+      if(this.editing.id){
+        let idx = this.items.findIndex(i=>i.id===this.editing.id);
+        if(idx>=0) this.items.splice(idx,1, {...this.editing});
+      } else {
+        this.editing.id = 'i'+Date.now();
+        this.items.unshift({...this.editing});
+      }
+      this.editing = null;
+      this.page = 1;
+    },
+    edit(item){
+      this.editing = JSON.parse(JSON.stringify(item));
+      this.editing.tagsText = (item.tags||[]).join(', ');
+    },
+    remove(id){
+      if(!confirm('Xác nhận xóa?')) return;
+      this.items = this.items.filter(i=>i.id!==id);
+    },
+    saveLocal(){ localStorage.setItem('vc_items', JSON.stringify(this.items)) },
+    loadLocal(){
+      try{
+        let raw = localStorage.getItem('vc_items');
+        this.items = raw ? JSON.parse(raw) : this.sampleData();
+      }catch(e){ this.items = this.sampleData(); }
+    },
+    sampleData(){
+      return [
+        {id:'i1',name:'Sensitivity - Pro Aim',desc:'Cấu hình chuột/ngón tối ưu ADS',tags:['sensitivity','aim'],is_vip:true,level:'S'},
+        {id:'i2',name:'Auto Heal Guide',desc:'Thứ tự dùng item khi chiến đấu',tags:['guide'],is_vip:false,level:'A'}
+      ];
+    },
+    prevPage(){ if(this.page>1) this.page-- },
+    nextPage(){ if(this.page<this.pages) this.page++ },
+    renderQR(obj, size=200){
+      const box = document.getElementById('qrbox');
+      box.innerHTML='';
+      try{
+        new QRCode(box, {text:JSON.stringify(obj),width:size,height:size,correctLevel:QRCode.CorrectLevel.H});
+      }catch(e){
+        box.innerText = 'QR lỗi';
+      }
+    },
+    downloadItemQR(item){
+      const data = {...item};
+      // create hidden container
+      const w = 512;
+      const el = document.createElement('div');
+      const q = new QRCode(el, {text:JSON.stringify(data),width:w,height:w,correctLevel:QRCode.CorrectLevel.H});
+      // convert canvas -> image
+      setTimeout(()=>{
+        // qrcodejs creates img or canvas depending on browser; find it
+        const img = el.querySelector('img') || el.querySelector('canvas');
+        if(!img){ alert('Không thể tạo QR'); return; }
+        const url = img.src || img.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = (item.name||'vietnamcore-item')+'.png';
+        a.click();
+      },200);
+    },
+    exportAllQR(){
+      const data = {exported_at:new Date().toISOString(),items:this.items};
+      this.renderQR(data, 300);
+      // also open as downloadable image (optional)
+      // create big QR and open in new tab as image
+      const el = document.createElement('div');
+      const q = new QRCode(el, {text:JSON.stringify(data),width:600,height:600,correctLevel:QRCode.CorrectLevel.H});
+      setTimeout(()=>{
+        const img = el.querySelector('img') || el.querySelector('canvas');
+        if(img){
+          const url = img.src || img.toDataURL('image/png');
+          const w = window.open();
+          if(w) w.document.write('<img src="'+url+'">');
+        }
+      },300);
+    },
+    importJSON(){
+      try{
+        const obj = JSON.parse(this.importText);
+        // if array of items:
+        if(Array.isArray(obj)){
+          obj.forEach(it=>{
+            it.id = it.id || 'i'+Date.now()+Math.random().toString(36).slice(2,6);
+            it.tags = it.tags || [];
+            this.items.unshift(it);
+          });
+        } else if(obj.name){
+          obj.id = obj.id || 'i'+Date.now();
+          obj.tags = obj.tags || [];
+          this.items.unshift(obj);
+        } else {
+          alert('JSON không hợp lệ');
+        }
+        this.importText='';
+      }catch(e){ alert('JSON parse lỗi'); }
+    },
+    clearAll(){
+      if(confirm('Xóa toàn bộ menu khỏi localStorage?')){ this.items=[]; this.saveLocal(); }
+    },
+    downloadAllJSON(){
+      const blob = new Blob([JSON.stringify({exported_at:new Date().toISOString(),items:this.items},null,2)],{type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'vietnamcore-menu.json';
+      a.click();
+    },
+    exportCSV(){
+      if(!this.items.length) return alert('Không có dữ liệu');
+      const rows = [['id','name','desc','tags','is_vip','level']];
+      this.items.forEach(it=>{
+        rows.push([it.id, it.name, it.desc, (it.tags||[]).join(';'), it.is_vip ? '1':'0', it.level||'']);
+      });
+      const csv = rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+      const blob = new Blob([csv],{type:'text/csv'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'vietnamcore-menu.csv';
+      a.click();
+    },
+    toggleTheme(){ this.theme = this.theme==='dark' ? 'light' : 'dark' },
+    downloadItemAsImage(item){
+      // placeholder if needed later
+    }
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
